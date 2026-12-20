@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: aiba-si
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: AIBA_CLOUD
+        value: "1"
+      - key: AIBA_TOKEN
+        generateValue: true
+      - key: AIBA_DATA_DIR
+        value: /app/data
+      - key: AIBA_PERSISTENT
+        value: "0"
