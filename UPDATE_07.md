@@ -1,0 +1,8 @@
+# AIBA.SI v0.7 experimental upgrade
+Overlay on existing v0.5 repository. Includes v0.6 models and UI assets. Do not change Render service or AIBA_TOKEN. Export reports before deploy. Upload folders aiba, static, tests, verification and this file at repository root, not inside a new folder.
+
+- On-demand maximum available adjusted daily history (not a bundled 30-year dataset). Local collector: `python -m verification.collect_history TCS.NS RELIANCE.NS` after installing existing requirements. Optional `--directory --limit 20` collects a bounded set. Cache and manifest in data directory; free Render disk is ephemeral. Do not upload unlicensed provider data to GitHub.
+- Exchange directory lookup: NSE CSV and BSE JSON, daily cache, explicit unavailable status, exact names and symbols, ambiguity rejection. Live schemas and coverage not verified; no guarantee every share resolves. Existing aliases remain. One retry for failed history downloads, same provider only. No independent price fallback except existing cache/import.
+- v0.6 sector/macro/event features and model comparison retained; price gate now also requires beating historical mean MAE. No historical news archive added; current headlines remain contextual. Six dated event anchors only.
+- Dark glass CSS, existing UI layout and auth preserved. No browser visual verification performed.
+- Offline suite: 28 tests passed; JS syntax checks passed. Network DNS failure prevented actual NSE directory download and real market backtest. No measured real-market accuracy. Run `python -m verification.market_backtest TCS.NS ^CNXIT` on network-enabled machine; repeat for diverse stocks. Do not treat passing software tests as investment validation.

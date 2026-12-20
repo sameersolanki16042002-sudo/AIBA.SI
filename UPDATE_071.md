@@ -1,0 +1,9 @@
+# AIBA.SI v0.7.1 – optional personal research archive
+
+Includes v0.7 UI, forecasting and directory changes. Adds a bounded optional fallback for daily price histories from https://github.com/aswinv90/indian-market-historical-data, and NSE directory fallback from its documented CSV. Yahoo remains first choice. Supported index paths are explicit; missing symbols and unavailable data fail normally. No dataset is bundled or redistributed. The archive's license is for personal non-commercial research; review its LICENSE and enable only if your use qualifies. Do not use for a commercial service or automated trading system without permission.
+
+## Deployment
+Overlay the ZIP contents onto the existing repository root, including requirements.txt (adds pyarrow), without replacing Render configuration or access code. In Render environment, set AIBA_PERSONAL_ARCHIVE=1 only for permitted personal research use; default is off. Rebuild. No token is needed for this public archive. Cache uses existing data directory (ephemeral on free hosting). Data fetched on demand, not all stocks preloaded. To try a previously cached stock, use existing refresh functionality or let cache expire. Source attribution appears in metadata.
+
+## Verification
+31 pytest tests passed locally, including new synthetic adjustment, URL and fallback tests. Actual GitHub raw download failed DNS resolution in the execution environment; pyarrow is not locally installed so actual parquet decoding and Render deployment remain untested. BSE filename resolution is based on documented convention; BSE directory remains the exchange source, and its catalog mapping is unverified. No live accuracy results. Historical news, macro releases and corporate actions are not newly integrated by this patch. Existing validation gates are unchanged. No promise of 30 years per company or current-day coverage. Forecasts remain experimental.

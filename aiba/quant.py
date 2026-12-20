@@ -36,11 +36,13 @@ def fit_predict(x,y,z):
         model.fit(x,y); ps.append(model.predict_proba(z)[:,1])
     return np.mean(ps,axis=0)
 
-def forecast(d,market,h,cost=.003):
-    x=features(d,market); ret=labels(d,h,cost)
-    v=x.join(ret.rename('net')).dropna(); n=len(v)
-    if n<700 or x.iloc[-1].isna().any(): return {'horizon':h,'status':'insufficient','reason':'Need at least 700 aligned labelled observations and complete latest features.'}
-    X=v[FEATURES].to_numpy(); y=(v.net>0).astype(int).to_numpy(); net=v.net.to_numpy()
+def forecast(d,market,h,cost=.003,sector=None,macro=None):
+    from .intelligence import augment
+    from sklearn.impute import SimpleImputer
+    x=augment(features(d,market),d,market,sector,macro); ret=labels(d,h,cost)
+    v=x.join(ret.rename('net')).dropna(subset=FEATURES+['net']); n=len(v)
+    if n<700 or x[FEATURES].iloc[-1].isna().any(): return {'horizon':h,'status':'insufficient','reason':'Need at least 700 aligned labelled observations and complete latest features.'}
+    X=v.drop(columns="net").fillna(0).to_numpy(); y=(v.net>0).astype(int).to_numpy(); net=v.net.to_numpy()
     # Date-index purge, not just row count: h rows is conservative when data have gaps.
     boundary=int(n*.8); dev_end=boundary-h; dev_X=X[:dev_end]; dev_y=y[:dev_end]
     oof=[]; outcomes=[]
@@ -58,7 +60,7 @@ def forecast(d,market,h,cost=.003):
             mask=(p>=lo)&(p<(lo+.2) if lo<.8 else p<=1)
             if mask.any(): bins.append({'predicted':float(p[mask].mean()),'observed':float(yt[mask].mean()),'n':int(mask.sum())})
         # Holdout results are not used to tune the threshold or model. Retrain on all known labels.
-        final=float(cal.predict_proba(fit_predict(X,y,x[FEATURES].iloc[[-1]].to_numpy()).reshape(-1,1))[0,1])
+        final=float(cal.predict_proba(fit_predict(X,y,x.iloc[[-1]].fillna(0).to_numpy()).reshape(-1,1))[0,1])
         # Empirical outcome distribution from comparable holdout probability bucket; no fictional target.
         near=np.abs(p-final)<=.10; sample=net[boundary:][near]; enough=len(sample)>=30
         quantiles=[float(a) for a in np.quantile(sample,[.1,.5,.9])] if enough else None

@@ -14,3 +14,10 @@
 .news-source{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}.news-source-head{align-items:baseline}
 .headline-list{list-style:none;margin:8px 0 0;padding:0;font-size:12px}.headline-list li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.headline-list small{display:block;margin-top:3px;font-size:10px}
 @media(max-width:800px){.update-panel{padding:13px}.update-summary{align-items:stretch}.update-summary>div,#update-data{width:100%}}
+/* Glass theme: opaque fallback, accessible contrast, no layout changes. */
+:root{--bg:#080e20;--panel:#14223b;--line:#40516e;--text:#f1f5ff;--muted:#b4c2da;--accent:#83e9e0}
+body{background:radial-gradient(ellipse at 15% 0%,#203660 0%,transparent 48%),radial-gradient(ellipse at 95% 15%,#352554 0%,transparent 44%),#080e20;background-attachment:fixed}
+aside,.panel,.composer,.metric,.update-panel,.news-source,.verdict{background:rgba(20,32,56,.88);border-color:rgba(163,190,238,.23);box-shadow:0 8px 30px rgba(0,0,0,.16)}
+@supports(backdrop-filter:blur(12px)){aside,.panel,.composer,.update-panel{backdrop-filter:blur(14px);background:rgba(20,32,56,.68)}}
+button{transition:filter .15s,background .15s}button:focus-visible,input:focus-visible{outline:2px solid #83e9e0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

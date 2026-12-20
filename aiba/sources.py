@@ -16,6 +16,7 @@ ALIASES={'sbi':'SBIN','state bank':'SBIN','hdfc bank':'HDFCBANK','icici bank':'I
 SOURCES=[{'name':'NSE historical reports','url':'https://www.nseindia.com/resources/historical-reports-capital-market-daily-monthly-archives','scope':'Exchange archive; manual import / licensed integration'}, {'name':'SEBI market data directory','url':'https://www.sebi.gov.in/curation/equity_cash_market.html','scope':'Official market data index'}, {'name':'RBI DBIE','url':'https://data.rbi.org.in','scope':'Macroeconomics; connector pending'}, {'name':'Union Budget','url':'https://www.indiabudget.gov.in','scope':'Fiscal policy; connector pending'}, {'name':'Press Information Bureau','url':'https://pib.gov.in','scope':'Government releases; connector pending'}, {'name':'BSE','url':'https://www.bseindia.com','scope':'Filings and market reports; connector pending'}, {'name':'Yahoo Finance / yfinance','url':'https://github.com/ranaroussi/yfinance','scope':'Personal research feed; availability and licensing limitations'}]
 
 def resolve(query):
+    from .directory import load, lookup
     q=query.strip(); u=q.upper()
     if u in COMPANIES: return u+'.NS'
     if q.lower() in ALIASES: return ALIASES[q.lower()]+'.NS'
@@ -26,6 +27,9 @@ def resolve(query):
         if re.search(r'(?<![\w])'+re.escape(alias)+r'(?![\w])',q.lower()): matches.add(s)
     if len(matches)==1: return matches.pop()+'.NS'
     if len(matches)>1: raise ValueError('Multiple companies detected. Analyse one company at a time in this release.')
+    match=lookup(q,load(DATA))
+    if match: return match['symbol']
+    if re.fullmatch(r'\d{6}',u): return u+'.BO'
     if re.fullmatch(r'[A-Z0-9&_-]{2,24}',u) and ' ' not in q: return u+'.NS'
     raise ValueError('Company not resolved. Enter an NSE symbol such as RELIANCE or a BSE ticker such as 500325.BO.')
 
@@ -69,16 +73,25 @@ def provider(symbol):
     return d
 
 def get_prices(symbol,refresh=False):
-    if not re.fullmatch(r'[A-Z0-9&_.^-]{1,32}',symbol): raise ValueError('Invalid ticker')
+    if not re.fullmatch(r'[A-Z0-9&_.^=-]{1,32}',symbol): raise ValueError('Invalid ticker')
     cache=DATA/(symbol+'.csv'); meta=DATA/(symbol+'.json')
     if cache.exists() and meta.exists():
         m=json.loads(meta.read_text()); age=time.time()-m['fetched']
         if m['kind']=='import' or (not refresh and age<21600): return clean_prices(pd.read_csv(cache)),m
     try:
         LOG.info('AIBA_DATA %s fetching historical prices',symbol)
-        d=provider(symbol)
+        source='Yahoo Finance via yfinance, adjusted OHLC'
+        try: d=provider(symbol)
+        except Exception:
+            if os.environ.get('AIBA_PERSONAL_ARCHIVE','0')=='1':
+                from .archive import fetch, adjusted
+                d=adjusted(fetch(symbol))
+                source='Aswin V GitHub personal research archive, adjusted OHLC'
+            else:
+                time.sleep(0.5)
+                d=provider(symbol)
         LOG.info('AIBA_DATA %s validated %d sessions',symbol,len(d))
-        m={'kind':'provider','source':'Yahoo Finance via yfinance, adjusted OHLC','fetched':time.time(),'adjusted':True,'stale_fallback':False}
+        m={'kind':'provider','source':source,'fetched':time.time(),'adjusted':True,'stale_fallback':False}
         d.to_csv(cache,index_label='date'); meta.write_text(json.dumps(m))
         return d,m
     except Exception as e:
