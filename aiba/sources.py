@@ -1,5 +1,7 @@
 from pathlib import Path
-import re, json, time, os
+import re, json, time, os, logging
+
+LOG = logging.getLogger("uvicorn.error")
 import pandas as pd
 import numpy as np
 
@@ -39,7 +41,16 @@ def clean_prices(df):
     df=df[cols].apply(pd.to_numeric,errors='coerce').sort_index()
     if df.index.has_duplicates: raise ValueError('Duplicate trading dates; resolve before import.')
     if not np.isfinite(df.to_numpy()).all() or (df[['open','high','low','close']]<=0).any().any() or (df.volume<0).any(): raise ValueError('Invalid prices or volume.')
-    if ((df.high<df[['open','close','low']].max(axis=1)) | (df.low>df[['open','close','high']].min(axis=1))).any(): raise ValueError('Inconsistent OHLC values.')
+    upper=df[['open','close','low']].max(axis=1)
+    lower=df[['open','close','high']].min(axis=1)
+    bad_high=(df.high<upper) & ~np.isclose(df.high,upper,rtol=1e-6,atol=1e-8)
+    bad_low=(df.low>lower) & ~np.isclose(df.low,lower,rtol=1e-6,atol=1e-8)
+    if (bad_high | bad_low).any():
+        dates=', '.join(str(x.date()) for x in df.index[bad_high | bad_low][:5])
+        raise ValueError(f'Inconsistent OHLC values on {dates}; {(bad_high | bad_low).sum()} rows.')
+    # Correct only negligible floating-point OHLC discrepancies.
+    df['high']=df[['high','open','close','low']].max(axis=1)
+    df['low']=df[['low','open','close','high']].min(axis=1)
     if len(df)<2: raise ValueError('Insufficient observations.')
     if df.index.max()>pd.Timestamp.now(tz='Asia/Kolkata').tz_localize(None).normalize(): raise ValueError('Future dates are invalid.')
     return df
@@ -48,10 +59,14 @@ def provider(symbol):
     import yfinance as yf
     ticker=yf.Ticker(symbol)
     d=ticker.history(period='max',interval='1d',auto_adjust=True,actions=False,timeout=15,raise_errors=True)
+    if d.empty: raise ValueError('Yahoo Finance returned an empty daily price history.')
+    LOG.info('AIBA_DATA %s received %d provider rows',symbol,len(d))
     d=clean_prices(d)
     # Current session may be incomplete: use completed days only, conservatively discard today's row.
     today=pd.Timestamp.now(tz='Asia/Kolkata').tz_localize(None).normalize()
-    return d[d.index<today]
+    d=d[d.index<today]
+    if len(d)<2: raise ValueError('Insufficient completed provider sessions.')
+    return d
 
 def get_prices(symbol,refresh=False):
     if not re.fullmatch(r'[A-Z0-9&_.^-]{1,32}',symbol): raise ValueError('Invalid ticker')
@@ -60,15 +75,22 @@ def get_prices(symbol,refresh=False):
         m=json.loads(meta.read_text()); age=time.time()-m['fetched']
         if m['kind']=='import' or (not refresh and age<21600): return clean_prices(pd.read_csv(cache)),m
     try:
+        LOG.info('AIBA_DATA %s fetching historical prices',symbol)
         d=provider(symbol)
+        LOG.info('AIBA_DATA %s validated %d sessions',symbol,len(d))
         m={'kind':'provider','source':'Yahoo Finance via yfinance, adjusted OHLC','fetched':time.time(),'adjusted':True,'stale_fallback':False}
         d.to_csv(cache,index_label='date'); meta.write_text(json.dumps(m))
         return d,m
     except Exception as e:
+        # Log diagnostics without request headers, URLs or tokens.
+        detail=re.sub(r'https?://[^\s]+','[URL removed]',str(e))
+        detail=re.sub(r'(?i)(crumb|token|api[_-]?key|authorization|cookie)\s*[:=]\s*[^\s,;]+',r'\1=[redacted]',detail)
+        detail=' '.join(detail.split())[:500]
+        LOG.warning('AIBA_DATA %s %s: %s',symbol,type(e).__name__,detail)
         if cache.exists() and meta.exists():
             m=json.loads(meta.read_text()); m['stale_fallback']=True
             return clean_prices(pd.read_csv(cache)),m
-        raise ValueError(f'No price data for {symbol}. Provider unavailable or ticker unsupported. Import verified CSV in Data Vault. ({type(e).__name__})') from e
+        raise ValueError(f'No price data for {symbol}. Download or price validation failed ({type(e).__name__}). Search Render logs for AIBA_DATA, or import verified CSV in Data Vault.') from e
 
 def import_prices(symbol,body,source,adjusted):
     from io import StringIO
