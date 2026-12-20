@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 import pandas as pd
 from . import sources as s
 from .quant import stats, forecast
+from .price_model import price_forecast, HORIZONS
 from .events import event_study
 
 app=FastAPI(title='AIBA.SI',docs_url=None,redoc_url=None)
@@ -86,7 +87,11 @@ def build_report(p:Research):
     name,sector,sector_symbol=s.COMPANIES.get(symbol.split('.')[0],(symbol,'Unverified',None))
     m,mm=optional_prices('^NSEI',p.refresh); sec,sm=optional_prices(sector_symbol,p.refresh)
     st=stats(d,m); now=pd.Timestamp.now(tz='Asia/Kolkata').tz_localize(None).normalize(); age=(now-d.index[-1]).days
-    fs=[forecast(d,m,h,p.cost_bps/10000) for h in [1,5,30]] if m is not None and meta['adjusted'] and mm['adjusted'] else [{'horizon':h,'status':'insufficient','reason':'Adjusted stock and benchmark series required.'} for h in [1,5,30]]
+    fs=[forecast(d,m,h,p.cost_bps/10000) for h in HORIZONS] if m is not None and meta['adjusted'] and mm['adjusted'] else [{'horizon':h,'status':'insufficient','reason':'Adjusted stock and benchmark series required.'} for h in HORIZONS]
+    stale=bool(age>4 or age<0 or meta.get('stale_fallback') or (mm and mm.get('stale_fallback')))
+    for f in fs:
+        if stale: f['validated_gate']=False
+        f['price_model']=price_forecast(d,m,f['horizon'],sec if sm and sm.get('adjusted') else None,stale) if m is not None and meta['adjusted'] and mm['adjusted'] else {'status':'insufficient','reason':'Adjusted stock and benchmark series required.'}
     event=event_study(d,m) if meta['adjusted'] else []
     sector_stats=stats(sec,None) if sec is not None else None
     gaps=[{'name':'Price history','ok':True,'detail':f"{st['observations']:,} sessions; {st['years']:.1f} years; {meta['source']}"},{'name':'30-year target','ok':st['years']>=29.9,'detail':'Coverage measured, not assumed; listing date not independently verified.'},{'name':'Adjusted data','ok':meta['adjusted'],'detail':'Provider or uploader assertion; corporate actions not independently reconciled.'},{'name':'Recent completed session','ok':age<=4 and not meta.get('stale_fallback'),'detail':f'Last observation {age} calendar days ago; exchange calendar not integrated.'},{'name':'Nifty benchmark','ok':m is not None,'detail':mm['source'] if mm else 'Not available'},{'name':'Sector proxy','ok':sec is not None,'detail':sector_symbol or 'No verified mapping'},{'name':'Historical policy anchors','ok':bool(event),'detail':f'{len(event)} covered events; not an exhaustive policy feed.'},{'name':'Point-in-time financial statements','ok':False,'detail':'Not integrated; no verified valuation or earnings inputs.'},{'name':'Current policy and macro releases','ok':False,'detail':'RBI / PIB / Budget ingestion pending.'},{'name':'News, filings and ownership','ok':False,'detail':'Not integrated; no claim of current event coverage.'}]

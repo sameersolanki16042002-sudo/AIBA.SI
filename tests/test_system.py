@@ -45,7 +45,7 @@ def test_import_and_api(tmp_path,monkeypatch,prices):
     body=prices.to_csv(index_label='date')
     for sym in ['RELIANCE.NS','^NSEI']:
         r=client.post('/api/import',json={'symbol':sym,'csv':body,'source':'SYNTHETIC TEST ONLY','adjusted':True}); assert r.status_code==200,r.text
-    r=client.post('/api/research',json={'query':'Reliance'}); assert r.status_code==200,r.text; j=r.json(); assert j['verdict']=='INSUFFICIENT EVIDENCE'; assert len(j['forecast'])==3; assert not next(x for x in j['coverage'] if x['name']=='Point-in-time financial statements')['ok']; assert client.get('/api/history').json()[0]['symbol']=='RELIANCE.NS'; assert client.get('/api/history/'+str(j['id'])).status_code==200
+    r=client.post('/api/research',json={'query':'Reliance'}); assert r.status_code==200,r.text; j=r.json(); assert j['verdict']=='INSUFFICIENT EVIDENCE'; assert len(j['forecast'])==5; assert not next(x for x in j['coverage'] if x['name']=='Point-in-time financial statements')['ok']; assert client.get('/api/history').json()[0]['symbol']=='RELIANCE.NS'; assert client.get('/api/history/'+str(j['id'])).status_code==200
     assert client.post('/api/research',json={'query':'INVALID.NS'}).status_code==422
 
 def test_token(monkeypatch):
