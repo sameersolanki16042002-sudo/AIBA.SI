@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import TimeSeriesSplit
 from .quant import features
 
-HORIZONS=(1,2,3,5,30)
+HORIZONS=(1,2,3,4,5,30)
 
 def price_features(d, market, sector=None):
     x=features(d,market); c=d.close; r=c.pct_change(fill_method=None)

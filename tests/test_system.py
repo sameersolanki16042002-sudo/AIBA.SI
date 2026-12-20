@@ -40,12 +40,13 @@ def test_event_returns(prices):
     result=event_study(prices,prices); assert result and all(abs(e['returns']['1']['excess'])<1e-10 for e in result)
 
 def test_import_and_api(tmp_path,monkeypatch,prices):
+    monkeypatch.setattr(api.updates,'feed',lambda source,url: dict(source=source,status='unavailable',items=[]))
     monkeypatch.setattr(s,'DATA',tmp_path); monkeypatch.setattr(api,'DB',tmp_path/'test.sqlite3'); monkeypatch.setattr(api,'TOKEN',''); monkeypatch.setattr(s,'provider',lambda _: (_ for _ in ()).throw(ValueError('offline')))
     client=TestClient(api.app); assert client.get('/').status_code==200
     body=prices.to_csv(index_label='date')
     for sym in ['RELIANCE.NS','^NSEI']:
         r=client.post('/api/import',json={'symbol':sym,'csv':body,'source':'SYNTHETIC TEST ONLY','adjusted':True}); assert r.status_code==200,r.text
-    r=client.post('/api/research',json={'query':'Reliance'}); assert r.status_code==200,r.text; j=r.json(); assert j['verdict']=='INSUFFICIENT EVIDENCE'; assert len(j['forecast'])==5; assert not next(x for x in j['coverage'] if x['name']=='Point-in-time financial statements')['ok']; assert client.get('/api/history').json()[0]['symbol']=='RELIANCE.NS'; assert client.get('/api/history/'+str(j['id'])).status_code==200
+    r=client.post('/api/research',json={'query':'Reliance'}); assert r.status_code==200,r.text; j=r.json(); assert j['verdict']=='INSUFFICIENT DATA'; assert len(j['forecast'])==6; assert not next(x for x in j['coverage'] if x['name']=='Point-in-time financial statements')['ok']; assert client.get('/api/history').json()[0]['symbol']=='RELIANCE.NS'; assert client.get('/api/history/'+str(j['id'])).status_code==200
     assert client.post('/api/research',json={'query':'INVALID.NS'}).status_code==422
 
 def test_token(monkeypatch):
