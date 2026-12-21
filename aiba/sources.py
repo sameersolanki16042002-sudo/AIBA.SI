@@ -25,10 +25,11 @@ def resolve(query):
     matches=set()
     for alias,s in {**{v[0].lower():k for k,v in COMPANIES.items()},**ALIASES,**{k.lower():k for k in COMPANIES}}.items():
         if re.search(r'(?<![\w])'+re.escape(alias)+r'(?![\w])',q.lower()): matches.add(s)
-    if len(matches)==1: return matches.pop()+'.NS'
+    if len(matches)==1 and any(q.lower()==v[0].lower() for v in COMPANIES.values()): return matches.pop()+'.NS'
     if len(matches)>1: raise ValueError('Multiple companies detected. Analyse one company at a time in this release.')
     match=lookup(q,load(DATA))
     if match: return match['symbol']
+    if matches: raise ValueError('Name ambiguous. Use Find NSE / BSE listings to confirm the ticker.')
     if re.fullmatch(r'\d{6}',u): return u+'.BO'
     if re.fullmatch(r'[A-Z0-9&_-]{2,24}',u) and ' ' not in q: return u+'.NS'
     raise ValueError('Company not resolved. Enter an NSE symbol such as RELIANCE or a BSE ticker such as 500325.BO.')

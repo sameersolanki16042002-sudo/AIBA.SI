@@ -36,6 +36,7 @@ def past_checks(conn,symbol,d):
     checks=[]
     for stamp,body in conn.execute('SELECT stamp,body FROM reports WHERE symbol=? ORDER BY id',(symbol,)):
         old=json.loads(body)
+        if old.get('kind')=='company' or not old.get('stats') or not old.get('source'): continue
         date=old['stats']['latest_date']
         if date in seen or date not in d.index or not old['source'].get('adjusted'): continue
         pos=d.index.get_loc(date)
@@ -49,6 +50,6 @@ def past_checks(conn,symbol,d):
             if h>5 or pos+h>=len(d) or m.get('status')!='evaluated': continue
             actual=float(d.close.iloc[pos+h]/d.close.iloc[pos]-1)
             checks.append(dict(origin=date,end=str(d.index[pos+h].date()),h=h,estimate=m['return'],actual=actual))
-    return {'count':len(checks),'latest':checks[-10:],
+    return {'by_horizon':[{ 'days':h,'n':len(rows),'accuracy':sum((x['actual']>0)==(x['estimate']>0) for x in rows)/len(rows),'up':sum(x['actual']>0 for x in rows)/len(rows)} for h in range(1,6) if (rows:=[x for x in checks if x['h']==h])], 'count':len(checks),'latest':checks[-10:],
             'mae':sum(abs(c['actual']-c['estimate']) for c in checks)/len(checks) if checks else None,
             'baseline':sum(abs(c['actual']) for c in checks)/len(checks) if checks else None}

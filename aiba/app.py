@@ -13,7 +13,7 @@ from . import sources as s
 from .quant import stats, forecast
 from .price_model import price_forecast, HORIZONS
 from .events import event_study
-from . import updates, week
+from . import updates, week, company, fundamentals
 
 app=FastAPI(title='AIBA.SI',docs_url=None,redoc_url=None)
 app.mount('/static',StaticFiles(directory=s.ROOT/'static'),name='static')
@@ -85,6 +85,32 @@ def refresh_updates():
     try: return updates.get_market(force=True)
     finally: WORK_LOCK.release()
 
+class AnnualImport(BaseModel):
+    symbol:str=Field(max_length=32)
+    csv:str=Field(max_length=1000000)
+    source:str=Field(min_length=1,max_length=500)
+    basis:str
+
+@app.post('/api/financial-import')
+def financial_import(p:AnnualImport):
+    if not WORK_LOCK.acquire(blocking=False): raise HTTPException(429,'Another research or import is running.')
+    try:
+        return fundamentals.import_annual(p.symbol.upper().strip(),p.csv,p.source,p.basis)
+    except ValueError as e: raise HTTPException(422,str(e))
+    finally: WORK_LOCK.release()
+
+@app.post('/api/company')
+def company_research(p:Research):
+    if not WORK_LOCK.acquire(blocking=False): raise HTTPException(429,'Another research or refresh is running. Try again shortly.')
+    try:
+        try: symbol=s.resolve(p.query)
+        except ValueError as e: raise HTTPException(422,str(e))
+        result=company.report(symbol,p.refresh)
+        with connect() as c:
+            cur=c.execute('INSERT INTO reports(stamp,symbol,body) VALUES (?,?,?)',(result['asof'],symbol,json.dumps(result,allow_nan=False))); result['id']=cur.lastrowid
+        return result
+    finally: WORK_LOCK.release()
+
 @app.post('/api/research')
 def research(p:Research):
     if not WORK_LOCK.acquire(blocking=False): raise HTTPException(429,'Another research or import is running. Try again shortly.')
@@ -124,6 +150,13 @@ def build_report(p:Research):
     with connect() as c:
         report.update(verdict=signal,reason=explanation,week_version=1)
         if meta['adjusted']: report['past_checks']=week.past_checks(c,symbol,d)
+        checks=next((x for x in report.get('past_checks',{}).get('by_horizon',[]) if x['days']==5),None)
+        report['validation_note']='Five-day model only. Forward observations can overlap. No verified investment recommendation.'
+        if signal!='INSUFFICIENT DATA':
+            if not checks or checks['n']<30 or checks['accuracy']<=max(checks['up'],1-checks['up']):
+                report.update(verdict='INSUFFICIENT EVIDENCE',reason='Need 30 saved five-session checks and accuracy above both constant-direction benchmarks.')
+            else:
+                report.update(verdict={'BUY':'Positive model signal','AVOID':'Negative model signal','WAIT':'Mixed model signal'}.get(signal,signal))
         cur=c.execute('INSERT INTO reports(stamp,symbol,body) VALUES (?,?,?)',(report['asof'],symbol,json.dumps(report,allow_nan=False))); report['id']=cur.lastrowid
     return report
 @app.get('/api/history')
@@ -157,3 +190,61 @@ def export_reports():
         reports=[{'id':r[0],**json.loads(r[1])} for r in c.execute('SELECT id,body FROM reports ORDER BY id')]
         watch=[r[0] for r in c.execute('SELECT symbol FROM watchlist ORDER BY symbol')]
     return {'format':'aiba-research-export-v1','reports':reports,'watchlist':watch}
+
+from . import deep, directory
+import re
+@app.get('/api/listings')
+def listings(q:str,refresh:bool=False):
+    key=directory.normalize(q[:100])
+    if not key:return {'rows':[]}
+    data=directory.load(s.DATA,refresh)
+    rows=[r for k in ('nse','bse') for r in data[k]['rows'] if key in directory.normalize(r['name']) or key in directory.normalize(r['symbol'])]
+    return {'rows':sorted(rows,key=lambda r:not r['symbol'].lower().startswith(key))[:40],'coverage':{k:[data[k]['status'],len(data[k]['rows'])] for k in ('nse','bse')}}
+
+class Evidence(BaseModel):
+    symbol:str
+    source:str=Field(min_length=1,max_length=400)
+    kind:str
+    body:str=Field(max_length=21000000)
+@app.post('/api/evidence')
+def evidence(p:Evidence):
+    if not re.fullmatch(r'[A-Z0-9&_-]{1,24}\.(NS|BO)',p.symbol) or not p.source.strip():raise HTTPException(422,'Check symbol and source')
+    if not WORK_LOCK.acquire(False):raise HTTPException(429,'Research busy')
+    try:
+        if p.kind=='ownership':rows=deep.ownership(p.body)
+        elif p.kind=='events':
+            import csv,io
+            rows=[]
+            for row in csv.DictReader(io.StringIO(p.body)):
+                day=deep.date.fromisoformat(row['date'])
+                if day>deep.date.today() or row['after_close'] not in ['0','1'] or not row['name'].strip():raise ValueError()
+                rows.append([str(day),row['name'][:160]+(' (after close)' if row['after_close']=='1' else ''),'Imported',p.source])
+            if not 1<=len(rows)<=500:raise ValueError()
+        elif p.kind=='report':
+            if p.body.startswith('data:application/pdf;base64,'):
+                import base64,io
+                from pypdf import PdfReader
+                doc=PdfReader(io.BytesIO(base64.b64decode(p.body.split(',',1)[1],validate=True)))
+                rows=deep.extract(page.extract_text()[:30000] for page in doc.pages[:500])
+            else:rows=deep.extract([p.body[:2000000]])
+        else:raise ValueError()
+        record={'source':p.source,'rows':rows}
+        path=s.DATA/(p.symbol+'.'+p.kind+'.json')
+        tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(record));tmp.replace(path)
+        return record
+    except Exception as e:raise HTTPException(422,'Check file format, dates and values. Use a readable text PDF or TXT.') from e
+    finally:WORK_LOCK.release()
+
+@app.get('/api/quote')
+def quote(symbol:str):
+    if not re.fullmatch(r'[A-Z0-9&_-]{1,24}\.(NS|BO)',symbol):raise HTTPException(422,'Ticker required')
+    try:
+        import yfinance as yf
+        d=yf.Ticker(symbol).history(period='5d',interval='1m',auto_adjust=False,timeout=8)
+        return {'time':d.index[-1].isoformat(),'close':float(d.Close.iloc[-1])}
+    except Exception:raise HTTPException(503,'Minute bars unavailable')
+
+@app.get('/api/ticks')
+async def ticks(symbol:str):
+    from .live import endpoint
+    return endpoint(symbol,bool(TOKEN))

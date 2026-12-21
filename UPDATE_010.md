@@ -1,0 +1,12 @@
+AIBA.SI v0.10 private research preview
+
+Merge aiba, static, requirements.txt into your existing repo. Keep Render configuration and AIBA_TOKEN private and unchanged. Back up imports and history before redeploying. See UPDATE_09.md for the research tools and limits. No orders or subscriptions are placed. Dependencies now include the Upstox Python SDK. This build has not been installed on Render.
+
+Optional streaming: only for a private workspace with an authorized Upstox market feed. The SDK dependency must install successfully first. Set UPSTOX_ACCESS_TOKEN as a private server environment secret and AIBA_INSTRUMENTS as a JSON dictionary mapping your tickers to verified instrument keys from your broker instrument master, e.g. {"SYMBOL.NS":"NSE_EQ|<actual ISIN>"}. Replace placeholders. Verify each mapping against the listing, including exchange. Wrong mappings can show another security. Never commit credentials. Rotate expired tokens via the server. Anyone with workspace access can see mapped data. Check entitlements and potential fees before enabling. Do not distribute live data.
+
+Open a new report, then Start Upstox ticks. One stream per worker, 90 seconds of inactivity ends it. LTPC streams price updates, does not capture every order or trade. Snapshots can be old. Older than 15 seconds shows stale. Slow clients can miss intermediate updates. The minute bar is independent. Historical models do not consume live quotes.
+
+New forecasts require the original gates plus 30 saved five-session outcomes and a higher directional hit rate than constant-up and constant-down before a model signal appears. This additional threshold is a design choice, not statistical proof. Overlapping outcomes, costs, changing markets, incomplete filings and missing suitability information prevent fully verified advice. Historical reports preserve older labels. Temporary storage may erase saved checks.
+
+Tests passed with synthetic inputs: verification/live_check.py, verification/company_check.py, verification/refresh_check.py, node verification/ui_check.js. No authenticated feed, SDK runtime, actual accuracy, full dataset or deployed device tests verified.
+For screen checks use Check this screen on each actual device. For deployed Chromium emulation install playwright and its Chromium browser in a separate test environment, set AIBA_URL to your trusted HTTPS origin and AIBA_TOKEN privately, then run python verification/deployed.py. This creates 3 archive entries. It checks rendering, not accuracy. No physical device certification.

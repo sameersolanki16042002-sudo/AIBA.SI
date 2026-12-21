@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 from . import sources
+import pandas as pd
 
 TTL = 900
 MAX_XML = 2_000_000
@@ -72,7 +73,8 @@ def feed(source, url):
         with urlopen(request,timeout=TIMEOUT) as response:
             body=response.read(MAX_XML+1)
         items=parse_feed(body,source)
-        return {'source':source,'status':'retrieved' if items else 'empty','checked_at':now(),'items':items}
+        items=[i for i in items if not i['published_at'] or i['published_at']<=now()]
+        return {'source':source,'status':'retrieved' if items else 'empty','checked_at':now(),'newest_published_at':next((i['published_at'] for i in items if i['published_at']),None),'items':items}
     except Exception as e:
         return {'source':source,'status':'unavailable','checked_at':now(),'items':[],
                 'detail':f'Feed unavailable ({type(e).__name__}).'}
@@ -81,9 +83,10 @@ def market_prices():
     try:
         d, meta=sources.get_prices('^NSEI',refresh=True)
         asof=str(d.index[-1].date())
-        status='cached_fallback' if meta.get('stale_fallback') else 'manual_import' if meta.get('kind')=='import' else 'retrieved'
+        age=(pd.Timestamp.now(tz='Asia/Kolkata').date()-d.index[-1].date()).days
+        status='cached_fallback' if meta.get('stale_fallback') else 'manual_import' if meta.get('kind')=='import' else 'stale' if age>4 or age<0 else 'retrieved'
         return {'symbol':'^NSEI','name':'Nifty 50','status':status,
-                'latest_session':asof,'adjusted_close':float(d.close.iloc[-1]),
+                'latest_session':asof,'age_days':age,'adjusted_close':float(d.close.iloc[-1]),
                 'source':meta.get('source','Unknown'),'checked_at':now()}
     except Exception as e:
         return {'symbol':'^NSEI','name':'Nifty 50','status':'unavailable','checked_at':now(),

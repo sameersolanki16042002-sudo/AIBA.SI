@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as tmp:
  assert TestClient(a.app).post('/api/updates').status_code==401
  with a.WORK_LOCK: assert c.post('/api/updates').status_code==429
  assert c.get('/api/updates').json()['status']=='not_checked'
- rng=np.random.default_rng(33); idx=pd.bdate_range('2010-01-01',periods=1100)
+ rng=np.random.default_rng(33); idx=pd.bdate_range(end=pd.Timestamp.now(tz='Asia/Kolkata').tz_localize(None).normalize(),periods=1100)
  close=100*np.exp(np.cumsum(rng.normal(0,.01,len(idx))))
  d=pd.DataFrame(dict(open=close*.999,high=close*1.02,low=close*.98,close=close,volume=rng.integers(100,10000,len(idx))),index=idx)
  s.provider=lambda symbol:d.copy()

@@ -2,9 +2,9 @@ import pandas as pd
 # Event dates are anchors, not causal labels; returns are calculated from the retrieved series.
 EVENTS=[('2008-09-15','Lehman Brothers bankruptcy','Global financial crisis','https://www.federalreservehistory.org/essays/lehman-brothers'),('2016-11-08','Demonetisation announcement (after close)','Currency policy','https://pib.gov.in'),('2017-07-01','GST implementation','Tax policy','https://www.gst.gov.in'),('2019-09-20','Corporate tax reduction announcement','Tax policy','https://pib.gov.in'),('2020-03-24','Nationwide lockdown announcement (after close)','Public policy','https://pib.gov.in'),('2024-06-04','Lok Sabha election results','Election','https://results.eci.gov.in')]
 
-def event_study(d,m):
+def event_study(d,m,extra=()):
     out=[]
-    for date,name,kind,url in EVENTS:
+    for date,name,kind,url in EVENTS+list(extra):
         t=pd.Timestamp(date); after='after close' in name
         # first session on/after date, strictly after for after-close announcements.
         pos=d.index.searchsorted(t,side='right' if after else 'left')
